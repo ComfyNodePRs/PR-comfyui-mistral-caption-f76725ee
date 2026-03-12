@@ -24,7 +24,6 @@ AVAILABLE_MODELS = [
 
 DEFAULT_MODEL = "mistral-small-latest"
 RETRY_MODEL_DEFAULT = "mistral-medium-latest"
-FALLBACK_MODEL_DEFAULT = "mistral-large-latest"
 
 
 # -----------------------------
@@ -66,23 +65,15 @@ class MistralNode:
                 ),
             },
             "optional": {
+                "images": ("IMAGE",),
                 "api_key": ("STRING", {}),
-                "proxy": ("STRING", {}),
-                "image_1": ("IMAGE",),
-                "image_2": ("IMAGE",),
-                "image_3": ("IMAGE",),
-                "system_instruction": ("STRING", {}),
+                "system_instruction": ("STRING", {"multiline": True}),
                 "error_fallback_value": ("STRING", {"lazy": True}),
                 "seed": ("INT", {"default": seed, "min": 0, "max": 2**31, "step": 1}),
-                "temperature": ("FLOAT", {"default": -0.05, "min": -0.05, "max": 1, "step": 0.05}),
-                "num_predict": ("INT", {"default": 0, "min": 0, "max": 1048576, "step": 1}),
+                "temperature": ("FLOAT", {"default": 0.7, "min": 0, "max": 1, "step": 0.05}),
                 "retry_model": (
                     AVAILABLE_MODELS,
                     {"default": RETRY_MODEL_DEFAULT}
-                ),
-                "final_fallback_model": (
-                    AVAILABLE_MODELS,
-                    {"default": FALLBACK_MODEL_DEFAULT}
                 ),
             },
         }
@@ -96,16 +87,8 @@ class MistralNode:
         self.text_output: str | None = None
         self.logger = logging.getLogger("ComfyUI-Mistral")
 
-    # -------------------------
-    # Public ComfyUI entrypoint
-    # -------------------------
-
     def ask_mistral(self, **kwargs):
         return (kwargs.get("error_fallback_value") if self.text_output is None else self.text_output,)
-
-    # -------------------------
-    # Internal helpers
-    # -------------------------
 
     def _configure_client(self, api_key: str | None):
         key = api_key or os.environ.get("MISTRAL_API_KEY")
@@ -122,7 +105,6 @@ class MistralNode:
     ):
         messages = []
 
-        # JSON mode is prompt-based in Mistral
         if response_type == "json":
             messages.append({
                 "role": "system",
@@ -158,16 +140,15 @@ class MistralNode:
         self,
         model_name: str,
         temperature: float | None,
-        num_predict: int | None,
     ) -> str:
         try:
-            with temporary_env_var("HTTP_PROXY", self._proxy), temporary_env_var("HTTPS_PROXY", self._proxy):
-                response = self._client.chat.complete(
-                    model=model_name,
-                    messages=self._messages,
-                    temperature=temperature if temperature is not None and temperature >= 0 else None,
-                    max_tokens=num_predict if num_predict and num_predict > 0 else None,
-                )
+            # Proxies removed from UI; default environment proxies will be used if set in OS
+            response = self._client.chat.complete(
+                model=model_name,
+                messages=self._messages,
+                temperature=temperature if temperature is not None else 0.7,
+                # max_tokens (num_predict) removed to allow model full range
+            )
             return response.choices[0].message.content
         except Exception as e:
             raise MistralAPIError(f"API call failed for model {model_name}: {e}") from e
@@ -181,38 +162,29 @@ class MistralNode:
         prompt: str,
         response_type: str,
         model: str,
+        images: Tensor | list[Tensor] | None = None,
         api_key: str | None = None,
-        proxy: str | None = None,
-        image_1: Tensor | list[Tensor] | None = None,
-        image_2: Tensor | list[Tensor] | None = None,
-        image_3: Tensor | list[Tensor] | None = None,
         system_instruction: str | None = None,
         error_fallback_value: str | None = None,
         temperature: float | None = None,
-        num_predict: int | None = None,
         retry_model: str | None = None,
-        final_fallback_model: str | None = None,
         **kwargs,
     ):
         self.text_output = None
-        self._proxy = proxy
 
         # 1. Prepare images
-        images = []
-        for image in [image_1, image_2, image_3]:
-            if image is not None:
-                for pil in images_to_pillow(image):
-                    images.append(pil_to_data_url(pil))
+        processed_images = []
+        if images is not None:
+            for pil in images_to_pillow(images):
+                processed_images.append(pil_to_data_url(pil))
 
         # 2. Configure client
         self._configure_client(api_key)
 
-        # 3. Model sequence
+        # 3. Model sequence (Simplified to Primary -> Retry)
         model_sequence = [model]
         if retry_model and retry_model != model:
             model_sequence.append(retry_model)
-        if final_fallback_model and final_fallback_model not in model_sequence:
-            model_sequence.append(final_fallback_model)
 
         self.logger.info(f"Attempting model sequence: {model_sequence}")
 
@@ -223,13 +195,12 @@ class MistralNode:
                     prompt=prompt,
                     system_instruction=system_instruction,
                     response_type=response_type,
-                    images=images,
+                    images=processed_images,
                 )
 
                 self.text_output = self._call_mistral_api(
                     model_name=current_model,
                     temperature=temperature,
-                    num_predict=num_predict,
                 )
 
                 self.logger.info(f"Success with model: {current_model}")
@@ -243,13 +214,8 @@ class MistralNode:
                 self.logger.error(f"Unexpected error: {e}", exc_info=True)
                 break
 
-        # 5. Failure handling
         if error_fallback_value is not None:
-            self.logger.warning("All models failed, returning fallback value")
             return []
-
-        if error_fallback_value == "":
-            raise Exception("All model attempts failed with empty fallback value.")
 
         return ["error_fallback_value"]
 
@@ -263,5 +229,5 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "Ask_Mistral": "Ask Mistral",
+    "Ask_Mistral": "Mistral Caption",
 }

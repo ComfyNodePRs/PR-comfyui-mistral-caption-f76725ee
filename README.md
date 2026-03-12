@@ -1,111 +1,289 @@
 # ComfyUI Mistral Caption Node
 
-A private ComfyUI custom node that uses the **Mistral API (Pixtral)** to generate **descriptive captions for images**, with optional text prompts, model retries, and failure-safe fallbacks.
 
-This project was created primarily to **describe images via API** — for tasks such as captioning, analysis, and structured interpretation — rather than for chat or conversational use.
+A custom **ComfyUI node** that allows interaction with **Mistral AI language and vision models** directly inside a ComfyUI workflow.
 
----
+The node supports both **text-only prompts** and **image-augmented prompts**, enabling multimodal analysis using models such as **Pixtral**.
 
-## Why this exists
-
-The main goal of this node is **image description / caption generation** using Mistral’s multimodal models (Pixtral).
-
-Typical use cases:
-- Generate captions for images inside ComfyUI workflows
-- Describe image content programmatically via API
-- Extract structured information from images (JSON mode)
-- Use vision models **reliably**, without breaking workflows when an API call fails
-
-This node is designed to be:
-- **Deterministic** when needed
-- **Failure-tolerant**
-- **Cost-aware** (small → medium → large model escalation)
-- **Safe to leave unattended** inside larger graphs
+It can return responses as **plain text or structured JSON**, making it useful for automation, dataset generation, prompt analysis, and structured workflows.
 
 ---
 
-## What this node does (summary)
+## Example Workflow
 
-- Sends text and/or images to **Mistral / Pixtral models**
-- Converts ComfyUI image tensors into Pixtral-compatible base64 data URLs
-- Supports **up to 3 images per request**
-- Retries automatically using stronger models if a call fails
-- Optionally forces **JSON-only output**
-- Never hard-codes API keys
+<p align="center">
+  <img src="images/workflow_example.jpg" width="800"/>
+</p>
 
----
-
-## Supported Models
-
-Text and vision models supported by default:
-
-- `mistral-small-latest`
-- `mistral-medium-latest`
-- `mistral-large-latest`
-- `pixtral-12b-latest` (multimodal / image understanding)
-
-Model escalation order:
-1. Primary model
-2. Retry model
-3. Final fallback model
-
-If one model fails, the next is tried automatically.
+<p align="center">
+  Example ComfyUI workflow showing image caption generation using the <b>Mistral Caption</b> node.
+</p>
 
 ---
 
-## How it works (technical overview)
+# Features
 
-1. **Images**
-   - ComfyUI `IMAGE` tensors are converted to PIL
-   - PIL images are encoded as base64 `data:image/png` URLs
-   - This format is required by Pixtral
-
-2. **Prompt Construction**
-   - System instructions are injected first
-   - Optional JSON-only enforcement is prompt-based
-   - User content can contain:
-     - Text only
-     - Text + multiple images
-
-3. **API Execution**
-   - Calls `client.chat.complete(...)`
-   - Supports:
-     - Temperature control
-     - Token limits
-     - Proxy routing
-   - Errors are caught and handled gracefully
-
-4. **Lazy Execution**
-   - The node executes only when needed
-   - Output is cached internally
-   - Prevents repeated API calls during graph evaluation
+- Access **Mistral AI models** directly from ComfyUI
+- Supports **text and image inputs**
+- Optional **structured JSON responses**
+- Automatic **fallback model retry**
+- Configurable **temperature**
+- Supports **system instructions**
+- Works with **Mistral API key or environment variable**
 
 ---
 
-## Inputs
+# Supported Models
 
-### Required
-- **prompt**: Text prompt (used to guide image description)
-- **response_type**: `text` or `json`
-- **model**: Primary Mistral model
+The node currently supports:
 
-### Optional
-- **image_1 / image_2 / image_3**: Images to describe
-- **system_instruction**: Additional system-level guidance
-- **temperature**: Sampling temperature (negative disables it)
-- **num_predict**: Maximum tokens (0 = unlimited)
-- **retry_model**: Model to try if the first fails
-- **final_fallback_model**: Last-resort model
-- **proxy**: HTTP/HTTPS proxy
-- **error_fallback_value**: Safe output if all models fail
+```
+mistral-small-latest
+mistral-medium-latest
+mistral-large-latest
+pixtral-12b-latest
+```
+
+Pixtral models support **multimodal image analysis**.
 
 ---
 
-## API Key Handling
+# Node Overview
 
-The node **never stores API keys in code**.
+Node Name:
 
-Set the key using an environment variable:
+```
+Ask Mistral
+```
 
-```bash
-export MISTRAL_API_KEY=your_api_key_here
+Category:
+
+```
+Mistral
+```
+
+Output:
+
+```
+text
+```
+
+The node returns the model response as a string.
+
+---
+
+# Inputs
+
+## Prompt
+
+Main user prompt sent to the model.
+
+Example:
+
+```
+Describe the objects in this image.
+```
+
+---
+
+## Response Type
+
+Controls the output format.
+
+Options:
+
+```
+text
+json
+```
+
+When `json` is selected, the model is instructed to return **valid JSON only**.
+
+---
+
+## Model
+
+Select the primary Mistral model used for inference.
+
+---
+
+# Optional Inputs
+
+## Images
+
+Optional image input.
+
+Images are automatically converted to **base64 data URLs** before being sent to the model.
+
+This enables **multimodal prompting** with Pixtral models.
+
+---
+
+## API Key
+
+Your **Mistral API key**.
+
+If left empty, the node will use the environment variable:
+
+```
+MISTRAL_API_KEY
+```
+
+---
+
+## System Instruction
+
+Optional system message used to guide the model.
+
+Example:
+
+```
+You are a computer vision assistant that describes images precisely.
+```
+
+---
+
+## Temperature
+
+Controls output randomness.
+
+Typical values:
+
+```
+0.2  → deterministic responses
+0.7  → balanced responses
+1.0  → more creative responses
+```
+
+Default:
+
+```
+0.7
+```
+
+---
+
+## Retry Model
+
+Fallback model used if the primary model fails.
+
+Example flow:
+
+```
+mistral-small → mistral-medium
+```
+
+---
+
+## Error Fallback Value
+
+Optional value returned if **all model attempts fail**.
+
+Useful for maintaining workflow stability.
+
+---
+
+## Seed
+
+This parameter does **not control model randomness**.
+
+Instead, it forces **ComfyUI to re-execute the node**, allowing users to regenerate responses.
+
+---
+
+# Output
+
+## Text
+
+The model response returned as a string.
+
+This can be connected to:
+
+- Text display nodes
+- JSON parsers
+- logging nodes
+- automation pipelines
+
+---
+
+# Example Workflow
+
+```
+Load Image
+   ↓
+Ask Mistral
+   ↓
+Text Display
+```
+
+---
+
+# Installation
+
+Navigate to your ComfyUI custom nodes directory:
+
+```
+cd ComfyUI/custom_nodes
+```
+
+Clone the repository:
+
+```
+git clone https://github.com/tardigrade1001/comfyui-mistral-caption
+```
+
+Restart ComfyUI.
+
+---
+
+# Requirements
+
+Install dependencies:
+
+```
+pip install -r requirements.txt
+```
+
+Dependencies include:
+
+```
+mistralai
+Pillow
+```
+
+---
+
+# API Key Setup
+
+You can provide your API key directly in the node or through an environment variable.
+
+Example:
+
+```
+export MISTRAL_API_KEY="your_api_key"
+```
+
+---
+
+# Use Cases
+
+This node can be used for:
+
+- image captioning
+- visual analysis
+- structured dataset generation
+- prompt engineering
+- automated tagging
+- JSON-based AI pipelines
+
+---
+
+# Acknowledgements
+
+Development of this project involved the use of AI-assisted coding tools, including **ChatGPT** and **Google Gemini**, for code suggestions, debugging, and documentation support.
+
+---
+
+# License
+
+MIT License
